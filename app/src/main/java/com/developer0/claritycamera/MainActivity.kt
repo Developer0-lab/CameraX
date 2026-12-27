@@ -60,8 +60,10 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results[Manifest.permission.CAMERA] == true &&
+            (Build.VERSION.SDK_INT > Build.VERSION_CODES.P || results[Manifest.permission.WRITE_EXTERNAL_STORAGE] == true)
         if (granted) startCamera() else {
             statusText.text = "Camera permission is required"
             Toast.makeText(this, "Allow camera access to use Clarity Camera", Toast.LENGTH_LONG).show()
@@ -72,10 +74,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildInterface()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        if (hasRequiredPermissions()) {
             startCamera()
         } else {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
+            requestRequiredPermissions()
         }
     }
 
@@ -163,6 +165,20 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFFF2F2F2.toInt())
             setOnClickListener { action() }
         }
+
+    private fun hasRequiredPermissions(): Boolean {
+        val cameraGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val storageGranted = Build.VERSION.SDK_INT > Build.VERSION_CODES.P ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        return cameraGranted && storageGranted
+    }
+
+    private fun requestRequiredPermissions() {
+        val permissions = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            arrayOf(Manifest.permission.CAMERA, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else arrayOf(Manifest.permission.CAMERA)
+        permissionLauncher.launch(permissions)
+    }
 
     private fun startCamera() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
@@ -267,15 +283,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openLastPhoto() {
-        val uri = lastSavedUri
-        if (uri == null) {
-            Toast.makeText(this, "Take a photo first. Your pictures are saved in Gallery.", Toast.LENGTH_SHORT).show()
-            return
-        }
         try {
-            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            startActivity(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
         } catch (_: Exception) {
-            Toast.makeText(this, "No gallery app found", Toast.LENGTH_SHORT).show()
+            val uri = lastSavedUri
+            if (uri != null) {
+                startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } else {
+                Toast.makeText(this, "No gallery app found", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
